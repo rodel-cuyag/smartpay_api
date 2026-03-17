@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+*.pdb
+
+# Environment
+venv/
+.env
+*.env
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+*.pytest_cache/
+
+# Dependency
+*.egg-info/
+build/
+dist/
+
+# Logs
+*.log
+
+
+# Misc
+*.swp
+*.bak
+
+# Ignore requirements.txt
+!requirements.txt
