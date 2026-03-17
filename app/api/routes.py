@@ -1,21 +1,58 @@
 # FastAPI router for SmartPay API endpoints
 from fastapi import APIRouter, HTTPException
 from .models import WalletAction, OTPVerifyRequest, LastFourVerifyRequest
+from twilio.rest import Client
+import os
 from .supabase_client import supabase
 
 router = APIRouter()
 
+# Twilio config (use environment variables in production)
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
+TWILIO_VERIFY_SID = os.getenv("TWILIO_VERIFY_SID")
+twilio_client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
+
+# --- SEND OTP ROUTE ---
+# Sends an OTP using Twilio Verify API to the user
+@router.post("/send_otp")
+async def send_otp(phone_number: str):
+    try:
+        verification = twilio_client.verify.v2.services(TWILIO_VERIFY_SID).verifications.create(
+            to=phone_number,
+            channel="sms"
+        )
+        return {"status": verification.status}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 # --- OTP VERIFICATION ROUTE ---
-# Verifies user by First Name and OTP
+# Verifies user by First Name and OTP using Twilio Verify API
 @router.post("/verify_otp")
 async def verify_otp(data: OTPVerifyRequest):
-    query = supabase.table("users").select("*")\
-        .ilike("first_name", data.first_name)\
-        .eq("otp", data.otp)\
-        .execute()
-    if not query.data:
-        raise HTTPException(status_code=401, detail="OTP incorrect or user not found")
-    return {"status": "verified", "user": query.data[0]}
+    # 1. Twilio Verification
+    try:
+        verification_check = twilio_client.verify.v2.services(TWILIO_VERIFY_SID).verification_checks.create(
+            to=data.phone_number,
+            code=data.otp
+        )
+        if verification_check.status != "approved":
+            raise HTTPException(status_code=401, detail="OTP incorrect or expired")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    
+    # 2. Database Retrieval
+    try:
+        # Fetch user data after successful OTP verification
+        query = supabase.table("users").select("*")\
+            .ilike("first_name", data.first_name)\
+            .eq("contact_number", data.phone_number)\
+            .execute()
+        if not query.data:
+            raise HTTPException(status_code=401, detail="User not found")
+        return {"status": "verified", "user": query.data[0]}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Database retrieval failed")
 
 # --- LAST FOUR DIGITS VERIFICATION ROUTE ---
 # Verifies user by First Name and last four digits of contact number
